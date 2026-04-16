@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulador de Potencia Estadística | Contraste de Hipótesis</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { background-color: #f8fafc; }
+        .slider-label { font-weight: 600; color: #1e293b; }
+    </style>
+</head>
+<body class="p-8">
+    <div class="max-w-5xl mx-auto bg-white p-6 rounded-xl shadow-lg border border-slate-200">
+        <header class="mb-6 border-b border-slate-100 pb-4 text-center">
+            <h1 class="text-2xl font-bold text-slate-800 tracking-tight">Visualizador de Contraste de Hipótesis</h1>
+            <p class="text-slate-500 italic">Interacción entre Error Tipo I (α), Error Tipo II (β) y Potencia (1-β)</p>
+        </header>
+
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-8">
+            <div class="col-span-1 space-y-6 bg-slate-50 p-4 rounded-lg">
+                <div>
+                    <label class="slider-label block mb-2 text-sm">Media H1 (Efecto): <span id="mu1Val">3</span></label>
+                    <input type="range" id="mu1" min="0.5" max="5" step="0.1" value="3" class="w-full h-2 bg-slate-300 rounded-lg appearance-none cursor-pointer">
+                </div>
+                <div>
+                    <label class="slider-label block mb-2 text-sm">Significancia (α): <span id="alphaVal">0.05</span></label>
+                    <input type="range" id="alpha" min="0.01" max="0.2" step="0.01" value="0.05" class="w-full h-2 bg-slate-300 rounded-lg appearance-none cursor-pointer">
+                </div>
+                <div>
+                    <label class="slider-label block mb-2 text-sm">Desviación (σ): <span id="sigmaVal">1</span></label>
+                    <input type="range" id="sigma" min="0.5" max="2" step="0.1" value="1" class="w-full h-2 bg-slate-300 rounded-lg appearance-none cursor-pointer">
+                </div>
+                <div class="pt-4 border-t border-slate-200">
+                    <div class="flex justify-between text-sm mb-1">
+                        <span class="text-blue-600 font-semibold">Potencia (1-β):</span>
+                        <span id="powerRes" class="font-bold">--</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-span-1 md:col-span-3">
+                <canvas id="statChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const ctx = document.getElementById('statChart').getContext('2d');
+        let chart;
+
+        // Función de densidad normal
+        function normalPDF(x, mu, sigma) {
+            return (1 / (sigma * Math.sqrt(2 * Math.PI))) * Math.exp(-0.5 * Math.pow((x - mu) / sigma, 2));
+        }
+
+        // Función de distribución acumulativa inversa (Z-score)
+        function getZ(p) {
+            const a = [-3.969683028665376e+01,  2.209460984245205e+02, -2.759285104469687e+02,  1.383577518672690e+02, -3.066479806614716e+01,  2.506628277459239e+00];
+            const b = [-5.447609879822406e+01,  1.615858368580409e+02, -1.556989798598866e+02,  6.680131188771972e+01, -1.328068155288572e+01];
+            if (p < 0.5) return -getZ(1-p);
+            let q = p - 0.5;
+            let r = q*q;
+            return (((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5]) * q / (((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1);
+        }
+
+        // Función de distribución acumulativa (CDF) para calcular Potencia
+        function normalCDF(x, mu, sigma) {
+            return 0.5 * (1 + Math.sign(x - mu) * Math.sqrt(1 - Math.exp(-2 * Math.pow(x - mu, 2) / (Math.PI * Math.pow(sigma, 2)))));
+        }
+
+        function updateChart() {
+            const mu0 = 0;
+            const mu1 = parseFloat(document.getElementById('mu1').value);
+            const alpha = parseFloat(document.getElementById('alpha').value);
+            const sigma = parseFloat(document.getElementById('sigma').value);
+
+            // Actualizar etiquetas
+            document.getElementById('mu1Val').innerText = mu1;
+            document.getElementById('alphaVal').innerText = alpha;
+            document.getElementById('sigmaVal').innerText = sigma;
+
+            const xValues = [];
+            const h0Data = [];
+            const h1Data = [];
+            const alphaArea = [];
+            const betaArea = [];
+
+            const criticalValue = getZ(1 - alpha) * sigma + mu0;
+            
+            // Calcular Potencia
+            const power = 1 - normalCDF(criticalValue, mu1, sigma);
+            document.getElementById('powerRes').innerText = (power * 100).toFixed(1) + "%";
+
+            for (let x = -4; x <= 8; x += 0.1) {
+                xValues.push(x.toFixed(1));
+                const y0 = normalPDF(x, mu0, sigma);
+                const y1 = normalPDF(x, mu1, sigma);
+                h0Data.push(y0);
+                h1Data.push(y1);
+
+                // Llenar área de Alpha (Error Tipo I)
+                alphaArea.push(x >= criticalValue ? y0 : null);
+                // Llenar área de Beta (Error Tipo II)
+                betaArea.push(x < criticalValue ? y1 : null);
+            }
+
+            if (chart) chart.destroy();
+
+            chart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: xValues,
+                    datasets: [
+                        { label: 'H0', data: h0Data, borderColor: '#64748b', borderWidth: 2, fill: false, pointRadius: 0 },
+                        { label: 'H1', data: h1Data, borderColor: '#3b82f6', borderWidth: 2, fill: false, pointRadius: 0 },
+                        { label: 'Alpha (α)', data: alphaArea, backgroundColor: 'rgba(34, 197, 94, 0.5)', fill: true, pointRadius: 0 },
+                        { label: 'Beta (β)', data: betaArea, backgroundColor: 'rgba(59, 130, 246, 0.4)', fill: true, pointRadius: 0 }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    scales: {
+                        y: { display: false },
+                        x: { title: { display: true, text: 'Valor Estadístico' } }
+                    },
+                    plugins: {
+                        legend: { position: 'bottom' }
+                    }
+                }
+            });
+        }
+
+        document.querySelectorAll('input').forEach(input => input.addEventListener('input', updateChart));
+        updateChart();
+    </script>
+</body>
+</html>
